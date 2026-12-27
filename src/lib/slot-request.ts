@@ -1,3 +1,4 @@
+import { TIME_ZONE } from "./clinic-time";
 import type { Slot } from "./store";
 import { latinDigits, normalize } from "./text";
 
@@ -25,7 +26,7 @@ const HOUR_WORDS: [RegExp, number][] = [
 const dayOfWeek = (day: string) => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 function requestedDay(words: string, now: Date): (day: string) => boolean {
-  const format = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" });
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE });
   const inDays = (n: number) => format.format(new Date(now.getTime() + n * 86_400_000));
   const tomorrow = "(ل|ب|و)?(بكره|بكرا|باكر|غدا|الغد|غد)( |$)";
   if (new RegExp(`(^| )بعد ${tomorrow}`).test(words)) return (day) => day === inDays(2);
@@ -41,7 +42,7 @@ function requestedDay(words: string, now: Date): (day: string) => boolean {
 export function asksForClosedDay(text: string, now = new Date()): boolean {
   const anyDay = requestedDay(normalize(text), now);
   if (anyDay("")) return false;
-  const format = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" });
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE });
   for (let n = 0; n < 7; n++) {
     const day = format.format(new Date(now.getTime() + n * 86_400_000));
     if (anyDay(day)) return [5, 6].includes(dayOfWeek(day));

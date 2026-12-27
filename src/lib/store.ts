@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { TIME_ZONE, UTC_OFFSET } from "./clinic-time";
 import { query } from "./db";
 import { normalize } from "./text";
 
@@ -7,8 +8,6 @@ export type Handoff = { id: string; name: string; phone: string; reason: string;
 export type Question = { id: string; text: string; count: number; lastAskedAt: Date };
 export type Slot = { id: string; label: string };
 
-const TIME_ZONE = "Asia/Riyadh";
-const UTC_OFFSET = "+03:00";
 const HOURS = ["09:00", "10:00", "11:00", "16:00", "17:00", "18:00", "19:00"];
 const CLOSED_DAYS = [5, 6]; // Friday, Saturday
 const DAYS_AHEAD = 14;

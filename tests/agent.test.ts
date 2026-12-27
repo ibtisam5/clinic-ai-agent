@@ -32,7 +32,7 @@ describe("knowledge search", () => {
 });
 
 describe("booking", () => {
-  const now = new Date("2026-12-23T07:30:00Z"); // Wednesday 10:30 in Riyadh
+  const now = new Date("2026-12-23T06:30:00Z"); // Wednesday 10:30 in Muscat
 
   it("skips past hours and the weekend", async () => {
     const ids = (await availableSlots(now)).map((s) => s.id);

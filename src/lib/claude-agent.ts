@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { TIME_ZONE } from "./clinic-time";
 import { searchKnowledge } from "./knowledge";
 import { availableSlots, createBooking, createHandoff, recordUnanswered, slotLabel } from "./store";
 import type { AgentReply, ChatMessage } from "./types";
@@ -75,7 +76,7 @@ export async function runClaudeAgent(messages: ChatMessage[]): Promise<AgentRepl
     }),
   ];
 
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", dateStyle: "full" }).format(new Date());
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, dateStyle: "full" }).format(new Date());
   const final = await new Anthropic().beta.messages.toolRunner({
     model: "claude-opus-5-6",
     max_tokens: 16000,

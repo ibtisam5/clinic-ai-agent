@@ -5,7 +5,7 @@ import { matchSlots } from "../src/lib/slot-request";
 import { availableSlots, unansweredQuestions } from "../src/lib/store";
 import type { ChatMessage } from "../src/lib/types";
 
-const NOW = new Date("2026-12-27T09:47:00Z"); // Sunday 12:47 in Riyadh
+const NOW = new Date("2026-12-27T09:47:00Z"); // Sunday 13:47 in Muscat
 
 beforeEach(async () => {
   await query("truncate bookings, handoffs, questions, rate_limits");
@@ -80,6 +80,30 @@ describe("times written in words", () => {
 
   it("does not turn a greeting into a morning filter", async () => {
     expect((await chat("صباح الخير ابي موعد")).slots[0].id).toBe("2026-12-27 16:00");
+  });
+});
+
+describe("clinic time", () => {
+  it("uses Muscat time to decide which slots are left and what tomorrow means", async () => {
+    // 15:30 UTC is 19:30 in Muscat but 18:30 in Riyadh, where the 19:00 slot would still be open.
+    expect((await availableSlots(new Date("2026-12-27T15:30:00Z")))[0].id).toBe("2026-12-28 09:00");
+    // 20:30 UTC on Sunday is already Monday in Muscat.
+    vi.setSystemTime(new Date("2026-12-27T20:30:00Z"));
+    expect((await chat("ابي موعد بكره")).slots[0].id).toBe("2026-12-29 09:00");
+  });
+});
+
+describe("prices", () => {
+  it.each([
+    ["كم سعر الكشف؟", "10 ريالات عمانية"],
+    ["كم سعر تنظيف الأسنان؟", "20 ريالًا عمانيًا"],
+    ["بكم التبييض", "80 ريالًا عمانيًا"],
+    ["كم سعر الحشوة", "25 ريالًا عمانيًا"],
+    ["كم سعر علاج العصب", "90 ريالًا عمانيًا"],
+    ["كم التقويم الشفاف", "1100 ريال عماني"],
+    ["ما سياسة إلغاء الموعد؟", "5 ريالات عمانية"],
+  ])("%s", async (text, price) => {
+    expect((await chat(text)).text).toContain(price);
   });
 });
 

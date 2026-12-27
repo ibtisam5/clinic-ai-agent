@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { TIME_ZONE, UTC_OFFSET } from "@/lib/clinic-time";
 import { openHandoffs, slotLabel, unansweredQuestions, upcomingBookings } from "@/lib/store";
 import { cancelBookingAction, completeHandoffAction, dismissQuestionAction } from "./actions";
 import { ActionButton, AutoRefresh } from "./controls";
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "لوحة التحكم | عيادة ابتسامة", robots: { index: false } };
 
 const format = (options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("ar-u-nu-latn-ca-gregory", { timeZone: "Asia/Riyadh", ...options });
+  new Intl.DateTimeFormat("ar-u-nu-latn-ca-gregory", { timeZone: TIME_ZONE, ...options });
 const dayLabel = format({ weekday: "long", day: "numeric", month: "long" });
 const timeLabel = format({ hour: "numeric", minute: "2-digit" });
 const momentLabel = format({ day: "numeric", month: "long", hour: "numeric", minute: "2-digit" });
@@ -25,7 +26,7 @@ export default async function Dashboard() {
     openHandoffs(),
     unansweredQuestions(),
   ]);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(new Date());
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date());
   const days = Map.groupBy(bookings, (b) => b.slot.slice(0, 10));
 
   return (
@@ -68,12 +69,12 @@ export default async function Dashboard() {
           {!bookings.length && <p className="empty">لا توجد مواعيد قادمة.</p>}
           {[...days].map(([day, items]) => (
             <div key={day}>
-              <h3>{dayLabel.format(new Date(`${day}T12:00:00+03:00`))}</h3>
+              <h3>{dayLabel.format(new Date(`${day}T12:00:00${UTC_OFFSET}`))}</h3>
               <ul>
                 {items.map((b) => (
                   <li key={b.id}>
                     <div>
-                      <strong>{timeLabel.format(new Date(`${b.slot.replace(" ", "T")}:00+03:00`))}</strong> {b.name}{" "}
+                      <strong>{timeLabel.format(new Date(`${b.slot.replace(" ", "T")}:00${UTC_OFFSET}`))}</strong> {b.name}{" "}
                       <Phone number={b.phone} />
                       <p className="meta">
                         {b.service}، المرجع <bdi>{b.id}</bdi>
