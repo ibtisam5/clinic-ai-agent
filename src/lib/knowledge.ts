@@ -33,9 +33,31 @@ function loadSections(): Section[] {
 
 function matches(queryWord: string, word: string): boolean {
   if (queryWord === word) return true;
+  if (queryWord.length >= 3 && word === `و${queryWord}`) return true; // "وفيزا" is "and Visa"
   const shorter = Math.min(queryWord.length, word.length);
   return shorter >= 4 && (word.startsWith(queryWord) || queryWord.startsWith(word));
 }
+
+// Words that appear all over a dental clinic's files say nothing about the topic on their own.
+const GENERIC = new Set(tokenize("أسنان السن الضرس عيادة علاج جلسة طبيب"));
+
+/**
+ * The section that answers a question, or null when the match is too weak to trust.
+ * Without a language model behind it, a wrong answer is worse than handing over to staff.
+ */
+export function findAnswer(question: string, sections = loadSections()): Section | null {
+  const words = [...new Set(tokenize(question))].filter((word) => !GENERIC.has(word));
+  if (!words.length) return null;
+  const [best] = searchKnowledge(words.join(" "), 1, sections);
+  if (!best) return null;
+  const heading = tokenize(best.heading);
+  if (words.some((word) => heading.some((w) => matches(word, w)))) return best;
+  const body = tokenize(best.body);
+  const found = words.filter((word) => body.some((w) => matches(word, w))).length;
+  return found * 2 >= words.length ? best : null;
+}
+
+export const sectionByHeading = (heading: string) => loadSections().find((s) => s.heading === heading) ?? null;
 
 /** Keyword search: rare words count more, and heading hits count more than body hits. */
 export function searchKnowledge(query: string, limit = 3, sections = loadSections()): Section[] {

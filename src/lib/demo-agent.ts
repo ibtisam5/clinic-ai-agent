@@ -1,26 +1,52 @@
-import { searchKnowledge } from "./knowledge";
-import { availableSlots, createBooking, createHandoff, recordUnanswered, slotLabel } from "./store";
+import { findAnswer, sectionByHeading, type Section } from "./knowledge";
+import { matchSlots } from "./slot-request";
+import { availableSlots, createBooking, createHandoff, recordUnanswered, slotLabel, type Slot } from "./store";
 import { latinDigits, normalize } from "./text";
 import type { AgentReply, ChatMessage } from "./types";
 
 const SLOT = /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/;
 const PHONE = /\+?\d{8,15}/;
-const HANDOFF_OFFER = "اكتب اسمك ورقم جوالك وسيتواصل معك موظف";
+const BOOKED = "تم حجز موعدك";
+const HANDED_OVER = "سجلت طلبك";
+const CHOSEN = "اخترت ";
+const CONTACT_REQUEST = "اكتب اسمك ورقم جوالك";
+const SLOT_OFFER = "اختر ";
+
+// Questions whose wording rarely matches the files, mapped to the section that answers them.
+// They are tested in order against normalized text.
+const TOPICS: [RegExp, string][] = [
+  [/الغي|الغاء|كنسل|تاجيل|(^| )(ا|ن)?اجل (ال)?موعد|اغير (ال)?موعد/, "إلغاء الموعد أو تأجيله"],
+  [/تاخرت|اتاخر|تاخير|التاخر/, "التأخر عن الموعد"],
+  [/قبل (لا |ما |ان )?(اوصل|اجي|احضر|اروح|الزياره|الموعد)/, "قبل الزيارة"],
+  [/تفتح|تقفل|تسكر|تشتغل|تداوم|مفتوح|دوام/, "أوقات الدوام"],
+];
+const NEEDS_BOOKING = /مسبق|(بدون|بلا) (موعد|حجز)|(لازم|يلزم|يحتاج|ضروري) (\S+ )?(موعد|حجز|احجز)/;
+const URGENT = /نزيف|ينزف|تورم|ورم|يوجع|وجع|يعور|يالم|الم شديد|انكسر|مكسور/;
+
+const HANDOFF_OFFER = `${CONTACT_REQUEST} وسيتواصل معك موظف`;
 
 const reply = (text: string, extra: Partial<AgentReply> = {}): AgentReply => ({ text, sources: [], slots: [], ...extra });
 
 const nextSlots = async () => (await availableSlots()).slice(0, 6);
 
+const answer = (section: Section, extra: Partial<AgentReply> = {}) =>
+  reply(section.body, { sources: [`${section.source}: ${section.heading}`], ...extra });
+
 /** What a phone number in the last message is for: the latest chosen slot or handoff offer. */
-function pendingRequest(history: ChatMessage[]): { slot: string } | { reason: string } | null {
+async function pendingRequest(history: ChatMessage[]): Promise<{ slot: string } | { reason: string } | null> {
   for (let i = history.length - 1; i >= 0; i--) {
     const { role, text } = history[i];
-    const slot = role === "user" && SLOT.exec(latinDigits(text))?.[0];
-    if (slot) return { slot };
-    if (role === "assistant" && text.includes(HANDOFF_OFFER)) return { reason: history[i - 1]?.text ?? "" };
+    if (role !== "assistant") continue;
+    if (text.startsWith(BOOKED) || text.startsWith(HANDED_OVER)) return null; // already completed
+    // Read the slot from our own confirmation, so "tomorrow" keeps its meaning after midnight.
+    // A slot taken meanwhile is no longer listed, and booking the empty id fails as it should.
+    if (text.startsWith(CHOSEN)) return { slot: (await availableSlots()).find((s) => text.includes(s.label))?.id ?? "" };
+    if (text.includes(HANDOFF_OFFER)) return { reason: history[i - 1]?.text ?? "" };
   }
   return null;
 }
+
+const choose = (slot: Slot) => reply(`${CHOSEN}${slot.label}. لتأكيد الحجز، ${CONTACT_REQUEST} في رسالة واحدة.`);
 
 function contactName(text: string): string {
   return text
@@ -39,42 +65,64 @@ export async function runDemoAgent(messages: ChatMessage[]): Promise<AgentReply>
 
   const chosen = SLOT.exec(message)?.[0];
   if (chosen) {
-    if (!(await availableSlots()).some((s) => s.id === chosen)) {
+    const slot = (await availableSlots()).find((s) => s.id === chosen);
+    if (!slot) {
       return reply("هذا الموعد لم يعد متاحًا. اختر موعدًا آخر:", { slots: await nextSlots() });
     }
-    return reply(`اخترت ${slotLabel(chosen)}. لتأكيد الحجز، اكتب اسمك ورقم جوالك في رسالة واحدة.`);
+    return choose(slot);
   }
 
   const phone = PHONE.exec(message)?.[0];
-  const pending = phone ? pendingRequest(history) : null;
+  const pending = phone ? await pendingRequest(history) : null;
   if (phone && pending) {
     const name = contactName(message);
     if (!name) return reply("وصلني الرقم. اكتب اسمك مع الرقم في رسالة واحدة من فضلك.");
     if ("slot" in pending) {
       const booking = await createBooking({ slot: pending.slot, name, phone, service: "كشف" });
       if (!booking) return reply("هذا الموعد لم يعد متاحًا. اختر موعدًا آخر:", { slots: await nextSlots() });
-      return reply(`تم حجز موعدك يا ${name}. نراك في العيادة.`, {
+      return reply(`${BOOKED} يا ${name}. نراك في العيادة.`, {
         confirmation: { kind: "booking", id: booking.id, detail: slotLabel(booking.slot) },
       });
     }
     const handoff = await createHandoff({ name, phone, reason: pending.reason });
-    return reply("سجلت طلبك، وسيتواصل معك موظف الاستقبال خلال الدوام.", {
+    return reply(`${HANDED_OVER}، وسيتواصل معك موظف الاستقبال خلال الدوام.`, {
       confirmation: { kind: "handoff", id: handoff.id, detail: "طلب تواصل مع موظف" },
     });
   }
 
   if (/موظف|استقبال|شخص حقيقي|اكلم احد/.test(words)) return reply(`بالتأكيد. ${HANDOFF_OFFER} خلال الدوام.`);
 
-  const asksAboutPolicy = /الغاء|الغي|تاجيل|اجل|تاخر|تاخير|سياس/.test(words);
-  if (/حجز|موعد|مواعيد/.test(words) && !asksAboutPolicy) {
-    return reply("هذه أقرب المواعيد المتاحة. اختر ما يناسبك:", { slots: await nextSlots() });
+  if (NEEDS_BOOKING.test(words)) {
+    const section = sectionByHeading("هل يلزم موعد مسبق؟");
+    if (section) return answer(section, { slots: await nextSlots() });
+  }
+  const topic = TOPICS.find(([pattern]) => pattern.test(words))?.[1];
+  const topicSection = topic && sectionByHeading(topic);
+  if (topicSection) return answer(topicSection);
+
+  const lastReply = history.at(-1)?.text ?? "";
+  const wantsBooking = /حجز|موعد|مواعيد|يناسب/.test(words);
+  if (wantsBooking || lastReply.includes(SLOT_OFFER) || lastReply.startsWith(CHOSEN)) {
+    const request = matchSlots(message, await availableSlots());
+    if (request?.hasHour && request.slots.length === 1) return choose(request.slots[0]);
+    if (request?.slots.length) return reply("هذه المواعيد المتاحة في الوقت الذي ذكرته. اختر ما يناسبك:", { slots: request.slots.slice(0, 7) });
+    if (request) return reply("لا يوجد موعد متاح في هذا الوقت. اختر من أقرب المواعيد:", { slots: await nextSlots() });
+    if (wantsBooking) return reply("هذه أقرب المواعيد المتاحة. اختر ما يناسبك:", { slots: await nextSlots() });
   }
 
-  const [section] = searchKnowledge(message, 1);
-  if (section) return reply(section.body, { sources: [`${section.source}: ${section.heading}`] });
+  if (URGENT.test(words) && !/خلع/.test(words)) {
+    const section = sectionByHeading("الحالات الطارئة");
+    if (section) return answer(section, { slots: await nextSlots() });
+  }
+
+  const section = findAnswer(message);
+  if (section) return answer(section);
 
   if (/^(السلام|سلام|مرحبا|اهلا|هلا|صباح|مساء)/.test(words)) {
     return reply("أهلًا بك في عيادة ابتسامة. اسألني عن الخدمات والأسعار والدوام، أو اطلب حجز موعد.");
+  }
+  if (lastReply.includes(CONTACT_REQUEST) && words.split(" ").length <= 4) {
+    return reply("أحتاج إلى رقم جوالك أيضًا. اكتب الاسم والرقم في رسالة واحدة من فضلك.");
   }
   await recordUnanswered(messages[messages.length - 1].text);
   return reply(`لا أجد إجابة مؤكدة عن هذا في معلومات العيادة. ${HANDOFF_OFFER} للإجابة عن سؤالك.`);
