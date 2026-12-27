@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { openHandoffs, slotLabel, unansweredQuestions, upcomingBookings } from "@/lib/store";
 import { cancelBookingAction, completeHandoffAction, dismissQuestionAction } from "./actions";
 import { ActionButton, AutoRefresh } from "./controls";
@@ -36,6 +37,9 @@ export default async function Dashboard() {
           <p>عيادة ابتسامة</p>
         </div>
       </header>
+      <nav className="nav" aria-label="التنقل">
+        <Link href="/">الرئيسية</Link>
+      </nav>
       <div className="board-body">
         <p>
           المتبقي من مواعيد اليوم: <strong>{days.get(today)?.length ?? 0}</strong>، وطلبات التواصل المفتوحة:{" "}

@@ -10,6 +10,7 @@ const HISTORY_LIMIT = 31; // odd, so the history sent always starts with a user 
 
 export function Chat({ demo }: { demo: boolean }) {
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [left, setLeft] = useState<Turn[]>([]); // the conversation to return to from the home view
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -19,11 +20,29 @@ export function Chat({ demo }: { demo: boolean }) {
     if (turns.length) end.current?.scrollIntoView({ block: "end" });
   }, [turns, busy, error]);
 
+  // A completed booking or request is saved on the server, so "back" must not appear to undo it.
+  const canGoBack = turns.length ? !turns[turns.length - 1].confirmation : left.length > 0;
+
+  function goHome() {
+    setLeft(turns);
+    setTurns([]);
+    setDraft("");
+    setError("");
+  }
+
+  /** From home, reopens the conversation. Inside it, removes the last question and its answer. */
+  function goBack() {
+    setTurns(turns.length ? turns.slice(0, -2) : left);
+    setLeft([]);
+    setError("");
+  }
+
   async function send(raw: string) {
     const text = raw.trim();
     if (!text || busy) return;
     const next: Turn[] = [...turns, { role: "user", text }];
     setTurns(next);
+    setLeft([]);
     setDraft("");
     setError("");
     setBusy(true);
@@ -55,6 +74,21 @@ export function Chat({ demo }: { demo: boolean }) {
         </div>
         {demo && <span className="badge">وضع تجريبي</span>}
       </header>
+
+      {(turns.length > 0 || left.length > 0) && (
+        <nav className="nav" aria-label="التنقل">
+          {turns.length > 0 && (
+            <button type="button" disabled={busy} onClick={goHome}>
+              الرئيسية
+            </button>
+          )}
+          {canGoBack && (
+            <button type="button" disabled={busy} onClick={goBack}>
+              {turns.length ? "رجوع" : "العودة إلى المحادثة"}
+            </button>
+          )}
+        </nav>
+      )}
 
       <section className="log" aria-live="polite" aria-label="المحادثة">
         {turns.length === 0 && (
