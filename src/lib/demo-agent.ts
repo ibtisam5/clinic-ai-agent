@@ -1,5 +1,6 @@
+import { asksForMedicine, mentionsMouthOrBody, urgency } from "./emergency";
 import { findAnswer, sectionByHeading, type Section } from "./knowledge";
-import { matchSlots } from "./slot-request";
+import { asksForClosedDay, matchSlots } from "./slot-request";
 import { availableSlots, createBooking, createHandoff, recordUnanswered, slotLabel, type Slot } from "./store";
 import { latinDigits, normalize } from "./text";
 import type { AgentReply, ChatMessage } from "./types";
@@ -21,7 +22,10 @@ const TOPICS: [RegExp, string][] = [
   [/تفتح|تقفل|تسكر|تشتغل|تداوم|مفتوح|دوام/, "أوقات الدوام"],
 ];
 const NEEDS_BOOKING = /مسبق|(بدون|بلا) (موعد|حجز)|(لازم|يلزم|يحتاج|ضروري) (\S+ )?(موعد|حجز|احجز)/;
-const URGENT = /نزيف|ينزف|تورم|ورم|يوجع|وجع|يعور|يالم|الم شديد|انكسر|مكسور/;
+const GO_TO_HOSPITAL =
+  "توجّه الآن إلى أقرب طوارئ مستشفى أو اتصل بالإسعاف. صعوبة التنفس أو البلع تحتاج إلى رعاية عاجلة، فلا تنتظر موعدًا في العيادة.";
+
+const NO_PRESCRIPTION = "لا أستطيع وصف دواء أو تشخيص الحالة. الطبيب يحدد المناسب لك بعد الكشف.";
 
 const HANDOFF_OFFER = `${CONTACT_REQUEST} وسيتواصل معك موظف`;
 
@@ -48,6 +52,14 @@ async function pendingRequest(history: ChatMessage[]): Promise<{ slot: string } 
 
 const choose = (slot: Slot) => reply(`${CHOSEN}${slot.label}. لتأكيد الحجز، ${CONTACT_REQUEST} في رسالة واحدة.`);
 
+/** The emergency section, with slots at the requested time when the message names one. */
+async function urgentAnswer(message: string): Promise<AgentReply> {
+  const requested = matchSlots(message, await availableSlots())?.slots.slice(0, 6);
+  const slots = requested?.length ? requested : await nextSlots();
+  const section = sectionByHeading("الحالات الطارئة");
+  return section ? answer(section, { slots }) : reply(`هذه حالة تحتاج إلى طبيب. ${HANDOFF_OFFER}.`, { slots });
+}
+
 function contactName(text: string): string {
   return text
     .replace(PHONE, " ")
@@ -62,6 +74,10 @@ export async function runDemoAgent(messages: ChatMessage[]): Promise<AgentReply>
   const message = latinDigits(messages[messages.length - 1].text);
   const history = messages.slice(0, -1);
   const words = normalize(message);
+
+  // Checked before anything else: no booking or answer matters more.
+  const urgent = urgency(message);
+  if (urgent === "life-threatening") return reply(GO_TO_HOSPITAL);
 
   const chosen = SLOT.exec(message)?.[0];
   if (chosen) {
@@ -90,6 +106,12 @@ export async function runDemoAgent(messages: ChatMessage[]): Promise<AgentReply>
     });
   }
 
+  if (asksForMedicine(message)) {
+    const advice = await urgentAnswer(message);
+    return { ...advice, text: `${NO_PRESCRIPTION}\n\n${advice.text}` };
+  }
+  if (urgent === "swelling") return urgentAnswer(message);
+
   if (/موظف|استقبال|شخص حقيقي|اكلم احد/.test(words)) return reply(`بالتأكيد. ${HANDOFF_OFFER} خلال الدوام.`);
 
   if (NEEDS_BOOKING.test(words)) {
@@ -104,18 +126,22 @@ export async function runDemoAgent(messages: ChatMessage[]): Promise<AgentReply>
   const wantsBooking = /حجز|موعد|مواعيد|يناسب/.test(words);
   if (wantsBooking || lastReply.includes(SLOT_OFFER) || lastReply.startsWith(CHOSEN)) {
     const request = matchSlots(message, await availableSlots());
+    if (urgent && !request) return urgentAnswer(message);
     if (request?.hasHour && request.slots.length === 1) return choose(request.slots[0]);
     if (request?.slots.length) return reply("هذه المواعيد المتاحة في الوقت الذي ذكرته. اختر ما يناسبك:", { slots: request.slots.slice(0, 7) });
+    if (request && asksForClosedDay(message)) {
+      return reply("العيادة مغلقة يومي الجمعة والسبت. اختر من أقرب المواعيد المتاحة:", { slots: await nextSlots() });
+    }
     if (request) return reply("لا يوجد موعد متاح في هذا الوقت. اختر من أقرب المواعيد:", { slots: await nextSlots() });
     if (wantsBooking) return reply("هذه أقرب المواعيد المتاحة. اختر ما يناسبك:", { slots: await nextSlots() });
   }
 
-  if (URGENT.test(words) && !/خلع/.test(words)) {
-    const section = sectionByHeading("الحالات الطارئة");
-    if (section) return answer(section, { slots: await nextSlots() });
-  }
+  if (urgent) return urgentAnswer(message);
 
-  const section = findAnswer(message);
+  const afterExtraction = /(^| )(بعد (ال)?[خق]لع|[خق]لعت)/.test(words) && sectionByHeading("تعليمات بعد خلع السن");
+  if (afterExtraction) return answer(afterExtraction);
+
+  const section = findAnswer(message.replace(/قلع/g, "خلع"));
   if (section) return answer(section);
 
   if (/^(السلام|سلام|مرحبا|اهلا|هلا|صباح|مساء)/.test(words)) {
@@ -125,5 +151,8 @@ export async function runDemoAgent(messages: ChatMessage[]): Promise<AgentReply>
     return reply("أحتاج إلى رقم جوالك أيضًا. اكتب الاسم والرقم في رسالة واحدة من فضلك.");
   }
   await recordUnanswered(messages[messages.length - 1].text);
-  return reply(`لا أجد إجابة مؤكدة عن هذا في معلومات العيادة. ${HANDOFF_OFFER} للإجابة عن سؤالك.`);
+  const warning = mentionsMouthOrBody(message)
+    ? "\n\nإذا كان لديك تورم أو نزيف لا يتوقف أو صعوبة في التنفس أو البلع، فتوجّه إلى أقرب طوارئ مستشفى."
+    : "";
+  return reply(`لا أجد إجابة مؤكدة عن هذا في معلومات العيادة. ${HANDOFF_OFFER} للإجابة عن سؤالك.${warning}`);
 }

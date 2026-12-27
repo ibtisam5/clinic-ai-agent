@@ -83,6 +83,23 @@ describe("times written in words", () => {
   });
 });
 
+describe("closed days", () => {
+  it.each(["أبغى موعد تنظيف يوم الجمعة الساعة 10", "احجز لي السبت", "ابي موعد الجمعه الصبح"])("%s", async (text) => {
+    const reply = await chat(text);
+    expect(reply.text).toContain("مغلقة يومي الجمعة والسبت");
+    expect(reply.slots.length).toBeGreaterThan(0);
+  });
+
+  it("notices that tomorrow is a Friday", async () => {
+    vi.setSystemTime(new Date("2026-12-31T09:00:00Z"));
+    expect((await chat("ابي موعد بكره الساعة 9")).text).toContain("مغلقة");
+  });
+
+  it("does not call an open day closed", async () => {
+    expect((await chat("ابي موعد الاثنين الساعة 2")).text).not.toContain("مغلقة");
+  });
+});
+
 describe("answers only when sure", () => {
   it.each([
     ["متى تفتحون؟", "أوقات الدوام"],

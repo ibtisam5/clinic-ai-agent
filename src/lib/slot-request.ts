@@ -37,6 +37,18 @@ function requestedDay(words: string, now: Date): (day: string) => boolean {
   return (day) => dayOfWeek(day) === weekday;
 }
 
+/** Whether the first day a message refers to is a day the clinic is closed (Friday or Saturday). */
+export function asksForClosedDay(text: string, now = new Date()): boolean {
+  const anyDay = requestedDay(normalize(text), now);
+  if (anyDay("")) return false;
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" });
+  for (let n = 0; n < 7; n++) {
+    const day = format.format(new Date(now.getTime() + n * 86_400_000));
+    if (anyDay(day)) return [5, 6].includes(dayOfWeek(day));
+  }
+  return false;
+}
+
 /**
  * Finds the free slots a message like "بكره الساعه 9" refers to.
  * Returns null when the message names no day or time.
